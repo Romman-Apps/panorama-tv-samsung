@@ -19,15 +19,18 @@
 
   var PORT = 47812;
   var VERSION = 1;
-  var SCAN_BATCH = 32;        // addresses tried at once
+  var SCAN_BATCH = 16;        // addresses tried at once (fewer: each missing address makes the TV ask the network)
   var ROUND_PAUSE = 4000;     // rest between rounds: the TV's browser has a limit on half-open connections, and
                               // addresses that don't exist take seconds to fail, so non-stop sweeps can queue
                               // the phone's address behind them (seen on a UA43DU7000: it only connected after a restart)
-  var SCAN_TIMEOUT = 1000;
+  // An iPhone on Wi-Fi power saving can take over a second to answer: with 1 s the TV sometimes gave up just before
+  // the phone answered, so pairing worked only sometimes (1 Dec test). The phone's known address gets twice this.
+  var SCAN_TIMEOUT = 2500;
 
   var socket = null;          // the connection to the phone, once it accepted our code
   var trying = [];            // connections being tried while looking for the phone
   var scanTimer = null;
+  var knownIps = [];          // the phone's typed or last address: tried again with every group of addresses
   var hideTestTimer = null;
   var hideMissionTimer = null;
   var playing = false;
@@ -273,6 +276,7 @@
                 store('phoneIp') ? 'يبحث عن الجوال… افتح تطبيق الآيفون على شاشة التلفزيون.' : 'امسح رمز QR بتطبيق الآيفون، ثم انتظر ١٥–٢٠ ثانية.');
       // The phone's known addresses (typed, or last time's) get a round of their own first.
       var known = [store('manualPhoneIp'), store('phoneIp')].filter(function (ip, i, all) { return ip && all.indexOf(ip) === i; });
+      knownIps = known;
       tryBatch(list, 0, known.length);
     });
   }
@@ -281,6 +285,14 @@
     if (socket) return;
     if (start >= list.length) { scanTimer = setTimeout(scan, ROUND_PAUSE); return; }   // round done: rest, start again
     var batch = list.slice(start, start + (size || SCAN_BATCH));
+    var next = start + batch.length;           // before the known address is added below
+    // The phone's known address is tried again with every group, not only at the start of a round: a phone that
+    // missed the first try (still starting, Wi-Fi asleep) was found only after the whole round, 40-50 s later
+    // (1 Dec test: 3 to 50 seconds). Not twice at the same time.
+    knownIps.forEach(function (ip) { if (batch.indexOf(ip) < 0) batch.push(ip); });
+    batch = batch.filter(function (ip) {
+      return !trying.some(function (ws) { return ws.ip === ip && ws.readyState <= 1; });
+    });
     batch.forEach(tryPhone);
     scanTimer = setTimeout(function () {
       // Close only the addresses that didn't answer. One that opened is the phone (or a busy one): it gets time to
@@ -290,13 +302,14 @@
         try { ws.onclose = null; ws.close(); } catch (e) {}
         return false;
       });
-      tryBatch(list, start + batch.length);
+      tryBatch(list, next);
     }, size ? 2 * SCAN_TIMEOUT : SCAN_TIMEOUT);       // the known address gets 2 s on its own
   }
 
   function tryPhone(ip) {
     var ws;
     try { ws = new WebSocket('ws://' + ip + ':' + PORT); } catch (e) { return; }
+    ws.ip = ip;
     trying.push(ws);
     ws.onopen = function () {
       ws.opened = true;
@@ -398,8 +411,27 @@
     });
   }
 
+  // The TV's on-screen keyboard scrolls the page up to show the typed field and leaves it there after it closes
+  // (1 Dec test: the QR card was cut off at the top). The page is exactly one screen: always back to the top.
+  function resetScroll() {
+    try { window.scrollTo(0, 0); } catch (e) {}
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    // Any box the keyboard scrolled (hidden overflow can still be scrolled to show a focused field).
+    var all = document.querySelectorAll('div, section, main');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].scrollTop) all[i].scrollTop = 0;
+      if (all[i].scrollLeft) all[i].scrollLeft = 0;
+    }
+  }
+
   window.onload = function () {
     $('testButton').onclick = showTest;
+    ['manualIp', 'manualCode'].forEach(function (id) {
+      $(id).addEventListener('blur', function () { setTimeout(resetScroll, 300); });
+    });
+    window.addEventListener('resize', function () { setTimeout(resetScroll, 300); });   // keyboard closed
+    window.addEventListener('scroll', function () { if (!document.querySelector('#manual.open')) resetScroll(); });
     // Typed phone address and code (when the automatic search doesn't find the phone, e.g. another network range).
     $('manualButton').onclick = function () {
       $('manual').className = 'open';
@@ -414,6 +446,9 @@
       store('manualPhoneIp', ip);
       store('phoneCode', code);
       $('manual').className = '';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      resetScroll();
+      setTimeout(resetScroll, 300);
       if (socket) { try { socket.close(); } catch (e) {} socket = null; }
       scan();
     };

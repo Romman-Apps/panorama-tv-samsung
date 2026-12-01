@@ -25,4 +25,4 @@ Install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) (De
 `python3 build.py` makes `dist/panorama-tv-samsung.wgt` (unsigned) from `src/` and prints its SHA-256. The build is reproducible: same source, same bytes as the release file.
 
 ## Version
-The version is in `src/config.xml` (`version="1.0.1"`). Package ID `RommanTvAr`, app ID `RommanTvAr.TVSubtitles`.
+The version is in `src/config.xml` (`version="1.0.4"`). Package ID `RommanTvAr`, app ID `RommanTvAr.TVSubtitles`.
