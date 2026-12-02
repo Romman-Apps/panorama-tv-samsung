@@ -26,3 +26,6 @@ Install it with [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) (De
 
 ## Version
 The version is in `src/config.xml` (`version="1.0.4"`). Package ID `RommanTvAr`, app ID `RommanTvAr.TVSubtitles`.
+
+## License
+Copyright © Romman Apps. The source is in `src/` so anyone can check what the app does and rebuild it. Romman Apps allows Apps2Samsung, TV-Store and similar app catalogues to redistribute the unmodified release `.wgt` from this repository.
